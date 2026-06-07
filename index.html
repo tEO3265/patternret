@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LED Matrix · Image → Panel Converter</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0a0a0b;
+    --card: #111113;
+    --border: rgba(255,255,255,0.08);
+    --muted: #444;
+    --text: #ccc;
+    --primary: #FFA020;
+    --font: 'Courier New', monospace;
+  }
+  html, body { min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font); }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-grid {
+    width: 32px; height: 32px;
+    display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr);
+    gap: 2px; background: #070708; border-radius: 6px; padding: 5px;
+  }
+  .logo-grid span { border-radius: 1px; }
+  .logo-title { font-size: 12px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: #eee; }
+  .logo-sub { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+
+  #dl-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 8px 18px; font-family: var(--font); font-size: 11px;
+    letter-spacing: 0.15em; text-transform: uppercase; cursor: pointer;
+    border-radius: 6px; transition: all 0.2s;
+  }
+  #dl-btn:not(:disabled):hover { border-color: var(--primary); color: var(--primary); }
+  #dl-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  main {
+    display: grid; grid-template-columns: 380px 1fr;
+    gap: 20px; max-width: 1300px; margin: 0 auto; padding: 24px;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  .card + .card { margin-top: 16px; }
+  .card-label { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin-bottom: 16px; }
+
+  #drop-zone {
+    min-height: 150px; border: 2px dashed var(--border); border-radius: 10px;
+    background: #070708; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    cursor: pointer; transition: border-color 0.2s; padding: 20px; text-align: center;
+  }
+  #drop-zone:hover, #drop-zone.drag-over { border-color: var(--primary); }
+  #drop-zone.loaded { border-color: rgba(255,160,32,0.4); cursor: default; }
+  .drop-icon { display: grid; grid-template-columns: repeat(5,1fr); grid-template-rows: repeat(3,1fr); gap: 4px; }
+  .drop-icon span { width: 10px; height: 10px; border-radius: 2px; }
+  .drop-label { font-size: 13px; color: #888; }
+  .drop-hint { font-size: 10px; color: var(--muted); }
+  .file-loaded-icon { display: grid; grid-template-columns: repeat(3,1fr); grid-template-rows: repeat(3,1fr); gap: 5px; }
+  .file-loaded-icon span { width: 12px; height: 12px; border-radius: 2px; }
+  .file-name { font-size: 13px; color: #eee; word-break: break-all; }
+  .file-status { font-size: 11px; color: var(--primary); }
+
+  .file-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; flex-wrap: wrap; gap: 8px; }
+  .file-meta span { font-size: 11px; color: var(--muted); }
+  .file-meta span b { color: #eee; }
+  .replace-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 5px 12px; font-family: var(--font); font-size: 10px;
+    letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; border-radius: 5px; transition: all 0.2s;
+  }
+  .replace-btn:hover { border-color: #555; color: #aaa; }
+
+  .slider-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+  .slider-header { display: flex; justify-content: space-between; font-size: 11px; }
+  .slider-header span:first-child { text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+  .slider-header span:last-child { color: var(--primary); }
+  input[type=range] {
+    width: 100%; height: 4px; cursor: pointer;
+    appearance: none; background: #222; border-radius: 2px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--primary); cursor: pointer;
+  }
+  input[type=range]:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .color-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 10px; }
+  .color-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .preset-swatch {
+    width: 28px; height: 28px; border-radius: 6px; border: 2px solid transparent;
+    cursor: pointer; transition: transform 0.15s;
+  }
+  .preset-swatch:hover { transform: scale(1.12); }
+  .preset-swatch.active { border-color: #eee; }
+  .preset-swatch:disabled { opacity: 0.3; cursor: not-allowed; }
+  .custom-color-wrap {
+    display: flex; align-items: center; gap: 6px;
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px;
+    cursor: pointer; position: relative;
+  }
+  .custom-color-preview { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); }
+  .custom-color-hex { font-size: 11px; color: var(--muted); }
+  .custom-color-wrap input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+  #animate-btn {
+    width: 100%; margin-top: 18px;
+    background: var(--primary); color: #000; border: none;
+    padding: 12px; font-family: var(--font); font-size: 11px; font-weight: 700;
+    letter-spacing: 0.2em; text-transform: uppercase; cursor: pointer;
+    border-radius: 8px; transition: all 0.2s;
+  }
+  #animate-btn:hover:not(:disabled) { background: #ffb340; }
+  #animate-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .right-panel { position: sticky; top: 24px; }
+  @media (max-width: 900px) { .right-panel { position: static; } }
+
+  .output-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .output-header span { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+  .live-badge { font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--primary); }
+
+  #canvas-wrap {
+    background: #070708; border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; position: relative; overflow: hidden;
+  }
+  .vignette {
+    position: absolute; inset: 0; border-radius: 12px; pointer-events: none; z-index: 2;
+    box-shadow: inset 0 0 120px rgba(0,0,0,0.8);
+  }
+  #output-canvas { display: block; width: 100%; height: auto; border-radius: 6px; position: relative; z-index: 1; }
+
+  #empty-state {
+    min-height: 320px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; text-align: center;
+    background: #070708; border: 1px solid var(--border); border-radius: 12px; padding: 24px;
+  }
+  #empty-state p { font-size: 13px; color: var(--muted); }
+  #empty-state span { font-size: 11px; color: #2a2a2a; }
+  .output-footer { margin-top: 10px; font-size: 10px; color: #333; letter-spacing: 0.1em; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-grid" id="logo-grid"></div>
+    <div>
+      <div class="logo-title">LED Matrix</div>
+      <div class="logo-sub">Image → Panel Converter</div>
+    </div>
+  </div>
+  <button id="dl-btn" disabled>Download PNG</button>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <div>
+    <div class="card">
+      <div class="card-label">Source Image</div>
+      <div id="drop-zone">
+        <div class="drop-icon" id="drop-icon"></div>
+        <div class="drop-label">Drop, paste, or click to upload</div>
+        <div class="drop-hint">PNG · JPG · WEBP · GIF · ⌘/Ctrl+V</div>
+      </div>
+      <div class="file-meta" id="file-meta" style="display:none">
+        <span>Source: <b id="file-name-display"></b></span>
+        <button class="replace-btn" onclick="document.getElementById('file-input').click()">Replace</button>
+      </div>
+      <input type="file" id="file-input" accept="image/*" style="display:none">
+    </div>
+
+    <div class="card">
+      <div class="card-label">Panel Controls</div>
+      <div class="slider-group">
+        <div class="slider-header"><span>Tile Size</span><span id="tile-val">12px</span></div>
+        <input type="range" id="tile-size" min="6" max="32" value="12" disabled>
+      </div>
+      <div class="slider-group">
+        <div class="slider-header"><span>Gap</span><span id="gap-val">2px</span></div>
+        <input type="range" id="gap" min="0" max="12" value="2" disabled>
+      </div>
+      <div class="slider-group">
+        <div class="slider-header"><span>Brightness Threshold</span><span id="thresh-val">55</span></div>
+        <input type="range" id="threshold" min="0" max="255" value="55" disabled>
+      </div>
+      <div class="slider-group">
+        <div class="slider-header"><span>Contrast Boost</span><span id="contrast-val">1.6×</span></div>
+        <input type="range" id="contrast" min="10" max="40" value="16" disabled>
+      </div>
+
+      <div class="color-label">Lit Color</div>
+      <div class="color-presets" id="color-presets"></div>
+      <button id="animate-btn" disabled>Animate</button>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right-panel" id="right-panel">
+    <div class="output-header">
+      <span>Panel Output</span>
+      <span class="live-badge" id="live-badge" style="display:none">● Building <span id="progress-pct">0</span>%</span>
+    </div>
+    <div id="canvas-wrap" style="display:none">
+      <div class="vignette"></div>
+      <canvas id="output-canvas"></canvas>
+    </div>
+    <div id="empty-state">
+      <p>Upload an image, then press Animate</p>
+      <span>The panel builds tile by tile here</span>
+    </div>
+    <div class="output-footer" id="output-footer"></div>
+  </div>
+</main>
+
+<script>
+const TARGET_PANEL_WIDTH = 920
+let sourceImage = null
+let fileName = ''
+let settings = { tileSize: 12, gap: 2, threshold: 55, contrast: 1.6, color: '#FFA020' }
+let hasBuilt = false
+let building = false
+let rafId = null
+
+// Logo
+const logoGrid = document.getElementById('logo-grid')
+for (let i = 0; i < 9; i++) {
+  const s = document.createElement('span')
+  const on = [0,1,3,4,5,7].includes(i)
+  s.style.backgroundColor = on ? '#FFA020' : '#FFA02018'
+  s.style.boxShadow = on ? '0 0 4px #FFA020' : 'none'
+  logoGrid.appendChild(s)
+}
+
+// Drop icon
+const dropIcon = document.getElementById('drop-icon')
+const dropOnCells = [1,2,3,5,9,10,11,12,13]
+for (let i = 0; i < 15; i++) {
+  const s = document.createElement('span')
+  const on = dropOnCells.includes(i)
+  s.style.backgroundColor = on ? '#FFA020' : '#FFA02012'
+  s.style.boxShadow = on ? '0 0 8px #FFA020' : 'none'
+  dropIcon.appendChild(s)
+}
+
+// Color presets
+const PRESETS = [
+  { label: 'Amber', value: '#FFA020' },
+  { label: 'Emerald', value: '#39FF8B' },
+  { label: 'Cyan', value: '#3FE0FF' },
+  { label: 'Red', value: '#FF4B3E' },
+  { label: 'Ice', value: '#E8F0FF' },
+]
+const presetsEl = document.getElementById('color-presets')
+PRESETS.forEach(p => {
+  const btn = document.createElement('button')
+  btn.className = 'preset-swatch' + (p.value === settings.color ? ' active' : '')
+  btn.style.backgroundColor = p.value
+  btn.style.boxShadow = `0 0 10px ${p.value}99`
+  btn.setAttribute('aria-label', p.label)
+  btn.disabled = true
+  btn.onclick = () => { setColor(p.value); if (hasBuilt) reRenderStatic() }
+  presetsEl.appendChild(btn)
+})
+const customWrap = document.createElement('div')
+customWrap.className = 'custom-color-wrap'
+customWrap.innerHTML = `<div class="custom-color-preview" id="custom-preview" style="background:${settings.color}"></div><span class="custom-color-hex" id="custom-hex">${settings.color.toUpperCase()}</span><input type="color" value="${settings.color}" id="custom-color-input">`
+presetsEl.appendChild(customWrap)
+document.getElementById('custom-color-input').addEventListener('input', e => {
+  setColor(e.target.value); if (hasBuilt) reRenderStatic()
+})
+
+function setColor(hex) {
+  settings.color = hex
+  document.getElementById('custom-preview').style.background = hex
+  document.getElementById('custom-hex').textContent = hex.toUpperCase()
+  document.getElementById('custom-color-input').value = hex
+  document.querySelectorAll('.preset-swatch').forEach(b => {
+    const bg = b.style.backgroundColor
+    b.classList.toggle('active', bg === hexToRgbStyle(hex))
+  })
+  updateLoadedIcon()
+}
+
+function hexToRgbStyle(hex) {
+  const {r,g,b} = hexToRgb(hex)
+  return `rgb(${r}, ${g}, ${b})`
+}
+
+// Sliders
+document.getElementById('tile-size').addEventListener('input', e => {
+  settings.tileSize = +e.target.value
+  document.getElementById('tile-val').textContent = e.target.value + 'px'
+  if (hasBuilt) reRenderStatic()
+})
+document.getElementById('gap').addEventListener('input', e => {
+  settings.gap = +e.target.value
+  document.getElementById('gap-val').textContent = e.target.value + 'px'
+  if (hasBuilt) reRenderStatic()
+})
+document.getElementById('threshold').addEventListener('input', e => {
+  settings.threshold = +e.target.value
+  document.getElementById('thresh-val').textContent = e.target.value
+  if (hasBuilt) reRenderStatic()
+})
+document.getElementById('contrast').addEventListener('input', e => {
+  settings.contrast = +e.target.value / 10
+  document.getElementById('contrast-val').textContent = settings.contrast.toFixed(1) + '×'
+  if (hasBuilt) reRenderStatic()
+})
+
+// File loading
+const dropZone = document.getElementById('drop-zone')
+dropZone.addEventListener('click', () => document.getElementById('file-input').click())
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over') })
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'))
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); const f = e.dataTransfer.files[0]; if (f) loadFile(f) })
+document.getElementById('file-input').addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]) })
+window.addEventListener('paste', e => {
+  const items = e.clipboardData?.items; if (!items) return
+  for (const item of items) {
+    if (item.type.startsWith('image/')) { const f = item.getAsFile(); if (f) { e.preventDefault(); loadFile(f) } break }
+  }
+})
+
+function loadFile(file) {
+  if (!file.type.startsWith('image/')) return
+  fileName = file.name || `pasted-${new Date().toISOString().slice(11,19).replace(/:/g,'')}`
+  const url = URL.createObjectURL(file)
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  img.onload = () => {
+    sourceImage = img; hasBuilt = false
+    URL.revokeObjectURL(url)
+    showLoadedState(); enableControls()
+    showCanvasWrap()
+    const canvas = document.getElementById('output-canvas')
+    const grid = sampleImage(img, settings)
+    renderBase(canvas, grid, settings)
+    document.getElementById('empty-state').style.display = 'none'
+  }
+  img.src = url
+}
+
+function showLoadedState() {
+  dropZone.classList.add('loaded')
+  dropZone.innerHTML = `<div class="file-loaded-icon" id="loaded-icon"></div><div class="file-name">${fileName}</div><div class="file-status">Image loaded</div>`
+  dropZone.onclick = null
+  updateLoadedIcon()
+  document.getElementById('file-meta').style.display = 'flex'
+  document.getElementById('file-name-display').textContent = fileName
+}
+
+function updateLoadedIcon() {
+  const icon = document.getElementById('loaded-icon'); if (!icon) return
+  icon.innerHTML = ''
+  for (let i = 0; i < 9; i++) {
+    const s = document.createElement('span')
+    s.style.width = '12px'; s.style.height = '12px'; s.style.borderRadius = '2px'
+    s.style.backgroundColor = settings.color; s.style.boxShadow = `0 0 8px ${settings.color}`
+    icon.appendChild(s)
+  }
+}
+
+function enableControls() {
+  document.querySelectorAll('input[type=range]').forEach(el => el.disabled = false)
+  document.querySelectorAll('.preset-swatch').forEach(el => el.disabled = false)
+  document.getElementById('animate-btn').disabled = false
+}
+
+function showCanvasWrap() {
+  document.getElementById('canvas-wrap').style.display = 'block'
+  document.getElementById('empty-state').style.display = 'none'
+}
+
+document.getElementById('animate-btn').addEventListener('click', () => {
+  if (!sourceImage || building) return
+  document.getElementById('right-panel').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  startAnimation()
+})
+
+document.getElementById('dl-btn').addEventListener('click', () => {
+  const canvas = document.getElementById('output-canvas')
+  const a = document.createElement('a')
+  a.download = (fileName.replace(/\.[^.]+$/, '') || 'led-panel') + '-matrix.png'
+  a.href = canvas.toDataURL('image/png'); a.click()
+})
+
+// ── Core render engine ─────────────────────────────────────────────────────
+function hexToRgb(hex) {
+  const clean = hex.replace('#','')
+  const full = clean.length === 3 ? clean.split('').map(c=>c+c).join('') : clean
+  const num = parseInt(full, 16)
+  return { r:(num>>16)&255, g:(num>>8)&255, b:num&255 }
+}
+function mixRgb({r,g,b}, t) { return { r:r*t, g:g*t, b:b*t } }
+function rgbStr({r,g,b}, a=1) { return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${a})` }
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w/2, h/2)
+  ctx.beginPath()
+  ctx.moveTo(x+radius, y)
+  ctx.arcTo(x+w, y, x+w, y+h, radius)
+  ctx.arcTo(x+w, y+h, x, y+h, radius)
+  ctx.arcTo(x, y+h, x, y, radius)
+  ctx.arcTo(x, y, x+w, y, radius)
+  ctx.closePath()
+}
+
+function applyContrast(val, factor) {
+  // S-curve contrast: pulls darks darker and brights brighter
+  const v = val - 0.5
+  return Math.max(0, Math.min(1, 0.5 + v * factor))
+}
+
+function sampleImage(image, s) {
+  const pitch = s.tileSize + s.gap
+  const cols = Math.max(8, Math.round(TARGET_PANEL_WIDTH / pitch))
+  const srcW = image.naturalWidth || image.width
+  const srcH = image.naturalHeight || image.height
+  const aspect = srcH / srcW
+  const rows = Math.max(8, Math.round(cols * aspect))
+
+  // Step 1: Draw at 3× resolution for better downsampling quality
+  const scale = 3
+  const bigW = cols * scale, bigH = rows * scale
+  const big = document.createElement('canvas')
+  big.width = bigW; big.height = bigH
+  const bctx = big.getContext('2d')
+  bctx.imageSmoothingEnabled = true; bctx.imageSmoothingQuality = 'high'
+  bctx.drawImage(image, 0, 0, bigW, bigH)
+
+  // Step 2: Apply unsharp mask at high res for edge detail
+  const bigData = bctx.getImageData(0, 0, bigW, bigH)
+  const bd = bigData.data
+  // Simple box-blur for unsharp mask
+  const blurred = new Float32Array(bigW * bigH)
+  for (let y = 0; y < bigH; y++) {
+    for (let x = 0; x < bigW; x++) {
+      let sum = 0, count = 0
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const nx = x+dx, ny = y+dy
+          if (nx >= 0 && nx < bigW && ny >= 0 && ny < bigH) {
+            const o = (ny*bigW+nx)*4
+            sum += 0.299*bd[o] + 0.587*bd[o+1] + 0.114*bd[o+2]
+            count++
+          }
+        }
+      }
+      blurred[y*bigW+x] = sum / count
+    }
+  }
+  // Sharpen: lum = lum + amount * (lum - blurred)
+  const sharpAmount = 1.2
+  const sharpened = new Float32Array(bigW * bigH)
+  for (let i = 0; i < bigW * bigH; i++) {
+    const o = i * 4
+    const lum = 0.299*bd[o] + 0.587*bd[o+1] + 0.114*bd[o+2]
+    sharpened[i] = Math.max(0, Math.min(255, lum + sharpAmount * (lum - blurred[i])))
+  }
+
+  // Step 3: Downsample sharpened lum to grid
+  const tmp = document.createElement('canvas')
+  tmp.width = cols; tmp.height = rows
+  const tctx = tmp.getContext('2d', { willReadFrequently: true })
+  tctx.imageSmoothingEnabled = true; tctx.imageSmoothingQuality = 'high'
+  tctx.drawImage(image, 0, 0, cols, rows)
+  const data = tctx.getImageData(0, 0, cols, rows).data
+
+  // Background detection via corner sampling
+  const cornerIdxs = [0, (cols-1)*4, (rows-1)*cols*4, ((rows-1)*cols+cols-1)*4]
+  let bgR=0, bgG=0, bgB=0, bgA=0
+  for (const idx of cornerIdxs) { bgR+=data[idx]; bgG+=data[idx+1]; bgB+=data[idx+2]; bgA+=data[idx+3] }
+  bgR/=4; bgG/=4; bgB/=4; bgA/=4
+  const bgLum = 0.299*bgR + 0.587*bgG + 0.114*bgB
+  const isLightBg = bgLum > 180 && bgA > 200
+
+  const contrastFactor = s.contrast || 1.6
+
+  const brightness = new Float32Array(cols * rows)
+  for (let i = 0; i < cols * rows; i++) {
+    const o = i * 4
+    const r=data[o], g=data[o+1], b=data[o+2], a=data[o+3]
+    const alpha = a / 255
+    if (alpha < 0.05) { brightness[i] = 0; continue }
+
+    let raw
+    if (isLightBg) {
+      const dr=r-bgR, dg=g-bgG, db=b-bgB
+      const dist = Math.sqrt(dr*dr + dg*dg + db*db) / 441.67
+      const lum = 0.299*r + 0.587*g + 0.114*b
+      const lumContrast = Math.max(0, (bgLum - lum) / 255)
+      raw = Math.min(1, dist*2.0 + lumContrast*0.7) * alpha
+    } else {
+      raw = (0.299*r + 0.587*g + 0.114*b) * alpha / 255
+    }
+
+    // Apply sharpening from high-res pass: blend in edge info
+    // Map grid cell to big canvas
+    const bx = Math.min(bigW-1, Math.round(i % cols * scale + scale/2))
+    const by = Math.min(bigH-1, Math.round(Math.floor(i / cols) * scale + scale/2))
+    const sharpLum = sharpened[by*bigW+bx] / 255
+    const blended = raw * 0.55 + sharpLum * 0.45
+
+    brightness[i] = applyContrast(blended, contrastFactor)
+  }
+  return { cols, rows, brightness }
+}
+
+function getGeometry(grid, s) {
+  const { cols, rows } = grid
+  const pitch = s.tileSize + s.gap
+  const pad = s.gap
+  return {
+    width: cols*pitch+pad, height: rows*pitch+pad,
+    pad, pitch, tileSize: s.tileSize,
+    corner: Math.max(1, s.tileSize * 0.22)
+  }
+}
+
+function getLitCells(grid, s) {
+  const { cols, rows, brightness } = grid
+  const geo = getGeometry(grid, s)
+  const thresh = s.threshold / 255
+  const cells = []
+  for (let ry = 0; ry < rows; ry++) {
+    for (let rx = 0; rx < cols; rx++) {
+      const b = brightness[ry*cols+rx]
+      if (b >= thresh) {
+        const norm = thresh >= 1 ? 1 : (b-thresh)/(1-thresh)
+        const intensity = 0.55 + 0.45 * Math.min(1, Math.max(0, norm))
+        cells.push({ x: geo.pad+rx*geo.pitch, y: geo.pad+ry*geo.pitch, col:rx, row:ry, intensity })
+      }
+    }
+  }
+  return cells
+}
+
+function renderBase(canvas, grid, s) {
+  const geo = getGeometry(grid, s)
+  const { cols, rows } = grid
+  const { tileSize, pitch, pad, corner, width, height } = geo
+  canvas.width = width; canvas.height = height
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#070708'; ctx.fillRect(0, 0, width, height)
+  for (let ry = 0; ry < rows; ry++) {
+    for (let rx = 0; rx < cols; rx++) {
+      const x = pad+rx*pitch, y = pad+ry*pitch
+      roundRectPath(ctx, x, y, tileSize, tileSize, corner)
+      ctx.fillStyle = 'rgba(255,255,255,0.028)'; ctx.fill()
+      roundRectPath(ctx, x+0.5, y+0.5, tileSize-1, tileSize-1, corner)
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke()
+    }
+  }
+  return geo
+}
+
+function drawBloom(ctx, cells, geo, litColor) {
+  const { width, height, tileSize, corner } = geo
+  const glow = document.createElement('canvas'); glow.width = width; glow.height = height
+  const gctx = glow.getContext('2d')
+  for (const cell of cells) {
+    roundRectPath(gctx, cell.x, cell.y, tileSize, tileSize, corner)
+    gctx.fillStyle = rgbStr(litColor, cell.intensity); gctx.fill()
+  }
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.globalAlpha = 0.5; ctx.filter = `blur(${Math.max(4, tileSize*0.7)}px)`
+  ctx.drawImage(glow, 0, 0)
+  ctx.globalAlpha = 0.65; ctx.filter = `blur(${Math.max(1.5, tileSize*0.22)}px)`
+  ctx.drawImage(glow, 0, 0)
+  ctx.restore()
+}
+
+function drawLitTiles(ctx, cells, geo, litColor) {
+  const { tileSize, corner } = geo
+  for (const cell of cells) {
+    const { x, y, intensity } = cell
+    ctx.save()
+    roundRectPath(ctx, x, y, tileSize, tileSize, corner); ctx.clip()
+    ctx.fillStyle = rgbStr(mixRgb(litColor, intensity*0.55), 1)
+    ctx.fillRect(x, y, tileSize, tileSize)
+    const lineStep = 2
+    for (let ly = 0; ly < tileSize; ly += lineStep) {
+      const bright = Math.floor(ly/lineStep) % 2 === 0
+      ctx.fillStyle = bright ? rgbStr(mixRgb(litColor, intensity), 1) : rgbStr(mixRgb(litColor, intensity*0.32), 0.9)
+      ctx.fillRect(x, y+ly, tileSize, 1)
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'
+    ctx.fillRect(x+tileSize/2-0.5, y, 1, tileSize)
+    const hl = ctx.createLinearGradient(x, y, x, y+tileSize)
+    hl.addColorStop(0, 'rgba(255,255,255,0.22)'); hl.addColorStop(0.4, 'rgba(255,255,255,0)')
+    ctx.fillStyle = hl; ctx.fillRect(x, y, tileSize, tileSize)
+    ctx.restore()
+    roundRectPath(ctx, x+0.5, y+0.5, tileSize-1, tileSize-1, corner)
+    ctx.strokeStyle = rgbStr(mixRgb(litColor, 0.25), 0.4); ctx.lineWidth = 1; ctx.stroke()
+  }
+}
+
+function renderPanel(canvas, grid, s) {
+  const geo = renderBase(canvas, grid, s)
+  const ctx = canvas.getContext('2d')
+  const litColor = hexToRgb(s.color)
+  const cells = getLitCells(grid, s)
+  drawBloom(ctx, cells, geo, litColor)
+  drawLitTiles(ctx, cells, geo, litColor)
+  return geo
+}
+
+function renderFrame(canvas, grid, s, geo, cells, revealCount) {
+  renderBase(canvas, grid, s)
+  const ctx = canvas.getContext('2d')
+  const litColor = hexToRgb(s.color)
+  const count = Math.max(0, Math.min(cells.length, Math.floor(revealCount)))
+  if (count === 0) return
+  const visible = cells.slice(0, count)
+  drawBloom(ctx, visible, geo, litColor)
+  drawLitTiles(ctx, visible, geo, litColor)
+  const flareStart = Math.max(0, count - Math.ceil(cells.length*0.04) - 4)
+  const flare = visible.slice(flareStart)
+  if (flare.length) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5
+    ctx.filter = `blur(${Math.max(2, geo.tileSize*0.4)}px)`
+    const f = document.createElement('canvas'); f.width = geo.width; f.height = geo.height
+    const fctx = f.getContext('2d')
+    for (const cell of flare) {
+      roundRectPath(fctx, cell.x, cell.y, geo.tileSize, geo.tileSize, geo.corner)
+      fctx.fillStyle = 'rgba(255,255,255,0.8)'; fctx.fill()
+    }
+    ctx.drawImage(f, 0, 0); ctx.restore()
+  }
+}
+
+function startAnimation() {
+  if (rafId) cancelAnimationFrame(rafId)
+  const canvas = document.getElementById('output-canvas')
+  const grid = sampleImage(sourceImage, settings)
+  const geo = getGeometry(grid, settings)
+  const cells = getLitCells(grid, settings)
+
+  if (cells.length === 0) { renderPanel(canvas, grid, settings); finishBuild(grid, cells); return }
+
+  building = true
+  document.getElementById('animate-btn').textContent = 'Building…'
+  document.getElementById('animate-btn').disabled = true
+  document.getElementById('live-badge').style.display = 'inline'
+  document.getElementById('dl-btn').disabled = true
+  renderBase(canvas, grid, settings); showCanvasWrap()
+
+  const durationMs = 2400
+  let start = null
+  function tick(ts) {
+    if (!start) start = ts
+    const t = Math.min(1, (ts-start)/durationMs)
+    const eased = 1 - Math.pow(1-t, 2)
+    renderFrame(canvas, grid, settings, geo, cells, Math.round(eased*cells.length))
+    document.getElementById('progress-pct').textContent = Math.round(t*100)
+    if (t < 1) { rafId = requestAnimationFrame(tick) }
+    else { renderPanel(canvas, grid, settings); finishBuild(grid, cells) }
+  }
+  rafId = requestAnimationFrame(tick)
+}
+
+function finishBuild(grid, cells) {
+  building = false; hasBuilt = true
+  document.getElementById('animate-btn').textContent = 'Re-animate'
+  document.getElementById('animate-btn').disabled = false
+  document.getElementById('live-badge').style.display = 'none'
+  document.getElementById('dl-btn').disabled = false
+  if (grid && cells) {
+    document.getElementById('output-footer').textContent =
+      `${grid.cols}×${grid.rows} tiles · ${cells.length} lit · tile ${settings.tileSize}px + ${settings.gap}px gap`
+  }
+}
+
+function reRenderStatic() {
+  if (!sourceImage) return
+  const canvas = document.getElementById('output-canvas')
+  const grid = sampleImage(sourceImage, settings)
+  renderPanel(canvas, grid, settings)
+  const cells = getLitCells(grid, settings)
+  document.getElementById('output-footer').textContent =
+    `${grid.cols}×${grid.rows} tiles · ${cells.length} lit · tile ${settings.tileSize}px + ${settings.gap}px gap`
+}
+</script>
+</body>
+</html>
